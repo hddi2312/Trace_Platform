@@ -18,6 +18,12 @@ class PublicPagesTests(TestCase):
         demo = response.context["demo"]
         self.assertGreaterEqual(demo["result"].score, 45)
 
+    def test_share_card_tags_use_absolute_urls(self):
+        response = self.client.get(reverse("main:landing"))
+        self.assertContains(response, '<meta property="og:url" content="http://testserver/">', html=True)
+        self.assertContains(response, 'content="http://testserver/static/main/images/branding/og-card.jpg"', count=2)
+        self.assertContains(response, '<meta name="twitter:card" content="summary_large_image">', html=True)
+
     def test_custom_404(self):
         response = self.client.get("/no-such-page/")
         self.assertEqual(response.status_code, 404)

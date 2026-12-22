@@ -3,6 +3,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="مفقود | TRACE — منصة ذكية لإدارة المفقودات وربط البلاغات المتشابهة وإعادة الممتلكات إلى أصحابها.">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#073D3B">
+{# Share card (WhatsApp, X, LinkedIn, Slack…): one generic card for every page, so no report details ever leak into a preview. #}
+{% if request %}{% with origin=request.scheme|add:"://"|add:request.get_host %}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="مفقود | TRACE">
+<meta property="og:locale" content="ar_SA">
+<meta property="og:title" content="مفقود | TRACE — الأشياء تُفقد. لكن أثرها لا يختفي.">
+<meta property="og:description" content="منصة ذكية لإدارة المفقودات: تربط بلاغ الفقد ببلاغ العثور تلقائياً، وتتحقق من المالك الحقيقي، وتوثّق التسليم.">
+<meta property="og:url" content="{{ origin }}{{ request.path }}">
+<meta property="og:image" content="{{ origin }}{% static 'main/images/branding/og-card.jpg' %}">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="حقيبة ومحفظة ومفاتيح وهاتف على مقعد في صالة مطار">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="مفقود | TRACE — الأشياء تُفقد. لكن أثرها لا يختفي.">
+<meta name="twitter:description" content="منصة ذكية لإدارة المفقودات: تربط بلاغ الفقد ببلاغ العثور تلقائياً، وتتحقق من المالك الحقيقي، وتوثّق التسليم.">
+<meta name="twitter:image" content="{{ origin }}{% static 'main/images/branding/og-card.jpg' %}">
+{% endwith %}{% endif %}
 <script>
   /* Apply the saved theme before first paint (prevents a light/dark flash). */
   (function () {
