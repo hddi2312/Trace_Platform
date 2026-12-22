@@ -8,6 +8,7 @@ See `.env.example` for every supported variable.
 import os
 import sys
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from dotenv import load_dotenv
 
@@ -29,6 +30,12 @@ def env_list(name: str, default: str = "") -> list[str]:
     return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
 
 
+_TESTING = len(sys.argv) > 1 and sys.argv[1] == "test"
+# Railway sets these automatically on every deploy.
+RAILWAY_PUBLIC_DOMAIN = os.getenv("RAILWAY_PUBLIC_DOMAIN", "")
+ON_RAILWAY = bool(os.getenv("RAILWAY_ENVIRONMENT"))
+
+
 # --------------------------------------------------------------------------
 # Core
 # --------------------------------------------------------------------------
@@ -44,6 +51,9 @@ if not SECRET_KEY:
 
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost,testserver")
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS", "")
+if RAILWAY_PUBLIC_DOMAIN:
+    ALLOWED_HOSTS.append(RAILWAY_PUBLIC_DOMAIN)
+    CSRF_TRUSTED_ORIGINS.append(f"https://{RAILWAY_PUBLIC_DOMAIN}")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -62,6 +72,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Serves the collected static files (CSS, JS, fonts, images) when DEBUG is off.
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -96,14 +108,32 @@ TEMPLATES = [
 WSGI_APPLICATION = "traceplatform.wsgi.application"
 
 # --------------------------------------------------------------------------
-# Database — SQLite for development; models are PostgreSQL-ready.
+# Database — PostgreSQL when DATABASE_URL is set (Railway), otherwise SQLite.
 # --------------------------------------------------------------------------
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / os.getenv("SQLITE_NAME", "db.sqlite3"),
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+if DATABASE_URL:
+    _db = urlsplit(DATABASE_URL)
+    if _db.scheme not in {"postgres", "postgresql"}:
+        raise RuntimeError("DATABASE_URL must be a postgres:// or postgresql:// URL.")
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": unquote(_db.path.lstrip("/")),
+            "USER": unquote(_db.username or ""),
+            "PASSWORD": unquote(_db.password or ""),
+            "HOST": _db.hostname or "",
+            "PORT": str(_db.port or ""),
+            "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "60")),
+            "CONN_HEALTH_CHECKS": True,
+        }
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / os.getenv("SQLITE_NAME", "db.sqlite3"),
+        }
+    }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -136,6 +166,12 @@ STATIC_URL = "static/"
 # App-based static: each app keeps its files in <app>/static/<app>/ (found by AppDirectoriesFinder).
 STATICFILES_DIRS = []
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    # Compressed + hashed names after `collectstatic`; the test runner keeps the plain storage.
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage" if _TESTING
+                    else "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+}
 
 # Private uploads live with the app that owns them (storage classes in <app>/storage.py):
 #   accounts/media/ (logos, avatars) · reports/media/ (report images) · matching/media/ (ownership proofs)
@@ -155,7 +191,6 @@ R2_SECRET_ACCESS_KEY = os.getenv("R2_SECRET_ACCESS_KEY", "")
 R2_MEDIA_BUCKET = os.getenv("R2_MEDIA_BUCKET", "")    # PRIVATE bucket: report images, proofs, logos, avatars
 R2_PUBLIC_BUCKET = os.getenv("R2_PUBLIC_BUCKET", "")  # PUBLIC bucket: landing videos only
 R2_PUBLIC_URL = os.getenv("R2_PUBLIC_URL", "").rstrip("/")  # e.g. https://pub-xxxx.r2.dev
-_TESTING = len(sys.argv) > 1 and sys.argv[1] == "test"
 CLOUD_MEDIA = all([R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_MEDIA_BUCKET]) and not _TESTING
 MEDIA_URL = "/media/"
 MEDIA_ROOT = APP_MEDIA_ROOTS["accounts"]  # default storage (unused by the models, kept for Django internals)
@@ -201,7 +236,9 @@ if not DEBUG:
     # Behind HTTPS in production; both can be disabled for a plain-HTTP local "production" test.
     SECURE_SSL_REDIRECT = env_bool("DJANGO_SSL_REDIRECT", True)
     SECURE_HSTS_SECONDS = int(os.getenv("DJANGO_HSTS_SECONDS", "3600"))
-    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if env_bool("DJANGO_BEHIND_PROXY", False) else None
+    # Railway terminates HTTPS at its proxy; without this header check SSL redirect would loop.
+    SECURE_PROXY_SSL_HEADER = (("HTTP_X_FORWARDED_PROTO", "https")
+                               if env_bool("DJANGO_BEHIND_PROXY", ON_RAILWAY) else None)
 
 LOGGING = {
     "version": 1,
@@ -213,5 +250,5 @@ LOGGING = {
 }
 
 # Faster password hashing in the test runner only (never used by the running site).
-if len(sys.argv) > 1 and sys.argv[1] == "test":
+if _TESTING:
     PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
